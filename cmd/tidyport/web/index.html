@@ -14,7 +14,7 @@
   header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--border); background: #0f1629; }
   .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
   .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56,189,248,.15); color: var(--accent); border: 1px solid rgba(56,189,248,.35); }
-  nav { display: flex; gap: 8px; }
+  nav { display: flex; gap: 8px; flex-wrap: wrap; }
   nav button { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
   nav button.active { background: rgba(56,189,248,.15); color: var(--accent); border-color: var(--accent); }
   main { max-width: 1200px; margin: 24px auto; padding: 0 20px; }
@@ -25,6 +25,7 @@
   .btn { background: var(--accent); color: #06101f; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
   .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
   .btn.warn { background: var(--warn); color: #1a1100; }
+  .btn.ok { background: var(--ok); color: #052010; }
   .btn.danger { background: var(--danger); color: #fff; }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
   .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
@@ -39,6 +40,14 @@
   .tag.QUARANTINE_DUPE { background: rgba(245,158,11,.18); color: #fcd34d; }
   .hidden { display: none; }
   .notice { padding: 10px 14px; border-radius: 8px; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.3); color: #bbf7d0; font-size: 13px; margin-bottom: 14px; }
+  .report-card {
+    background: linear-gradient(135deg, #0f1b38 0%, #111827 55%, #0c2334 100%);
+    border: 1px solid rgba(56,189,248,.4); border-radius: 14px; padding: 22px; margin-top: 16px;
+  }
+  .report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 14px 0; }
+  .report-item { background: rgba(11,16,32,.65); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .report-num { font-size: 22px; font-weight: 800; color: var(--accent); }
+  .report-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; font-size: 12px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -81,12 +90,41 @@
         <button class="btn" id="btnPlan" onclick="runPlan()">开始 Dry-Run 扫描</button>
       </div>
     </div>
+
     <div id="planSummary" class="hidden" style="margin-bottom:12px">
       <div class="row" style="justify-content:space-between">
         <div id="planMeta" style="font-size:13px;color:var(--muted)"></div>
-        <button class="btn warn" id="btnApply" onclick="applyCurrentJob()">确认执行已勾选操作</button>
+        <div class="row">
+          <button class="btn secondary" onclick="toggleReportCard()">生成体检战报卡</button>
+          <button class="btn warn" id="btnApply" onclick="applyCurrentJob()">确认执行已勾选操作</button>
+        </div>
+      </div>
+
+      <!-- SHAREABLE REPORT CARD -->
+      <div id="reportCardBox" class="report-card hidden">
+        <div class="row" style="justify-content:space-between">
+          <div>
+            <div style="font-size:16px;font-weight:700">TidyPort · 静港 — NAS 影视库体检战报</div>
+            <div style="font-size:12px;color:var(--muted);margin-top:2px" id="rcSub"></div>
+          </div>
+          <span class="badge">全程零误删 · 支持一键回滚</span>
+        </div>
+        <div class="report-grid">
+          <div class="report-item"><div class="stat-label">标准化重命名</div><div class="report-num" id="rcRename">0</div></div>
+          <div class="report-item"><div class="stat-label">抢救外挂字幕</div><div class="report-num" style="color:var(--ok)" id="rcSubCnt">0</div></div>
+          <div class="report-item"><div class="stat-label">隔离重复低画质</div><div class="report-num" style="color:var(--warn)" id="rcDupe">0</div></div>
+          <div class="report-item"><div class="stat-label">预计/已释放空间</div><div class="report-num" id="rcFree">0 GB</div></div>
+        </div>
+        <div class="report-foot">
+          <span>片库已对齐豆瓣 / TMDB 黄金命名标准 · 推荐搭配同门 <b>CinePort · 影港</b> 秒出海报墙（szdanchen.cn）</span>
+          <div class="row">
+            <button class="btn secondary" onclick="copyReportText()">复制战报文案</button>
+            <button class="btn ok" onclick="downloadReportPNG()">下载战报图 PNG</button>
+          </div>
+        </div>
       </div>
     </div>
+
     <div style="overflow-x:auto">
       <table>
         <thead><tr><th>选</th><th>类型</th><th>原路径 → 目标路径</th><th>依据与置信度</th><th>状态</th></tr></thead>
@@ -134,7 +172,8 @@
 </main>
 
 <script>
-let currentJobId = null;
+let currentJob = null;
+let currentOps = [];
 
 function toast(msg) {
   const box = document.getElementById('msgBox');
@@ -172,7 +211,6 @@ async function runPlan() {
       })
     }).then(x => x.json());
     if (!res.ok) return toast('扫描失败: ' + res.error);
-    currentJobId = res.job.id;
     renderPlan(res.job, res.operations || []);
     toast('Dry-Run 完成：共生成 ' + (res.operations || []).length + ' 条建议操作（尚未修改任何文件）');
   } finally {
@@ -180,10 +218,93 @@ async function runPlan() {
   }
 }
 
+function computeReportStats() {
+  let rename = 0, subs = 0, dupe = 0;
+  for (const o of currentOps) {
+    if (o.op_type === 'RENAME_VID') rename++;
+    else if (o.op_type === 'RESCUE_SUB') subs++;
+    else if (o.op_type === 'QUARANTINE_DUPE' || o.op_type === 'QUARANTINE_DIR') dupe++;
+  }
+  const freeGB = currentJob ? (currentJob.estimated_free_mb / 1024).toFixed(2) : '0.00';
+  return { rename, subs, dupe, freeGB };
+}
+
+function updateReportCard() {
+  if (!currentJob) return;
+  const st = computeReportStats();
+  document.getElementById('rcSub').textContent = `任务 ${currentJob.id} · 状态：${currentJob.status} · 目录：${currentJob.root_path}`;
+  document.getElementById('rcRename').textContent = st.rename + ' 项';
+  document.getElementById('rcSubCnt').textContent = st.subs + ' 个';
+  document.getElementById('rcDupe').textContent = st.dupe + ' 项';
+  document.getElementById('rcFree').textContent = st.freeGB + ' GB';
+}
+
+function toggleReportCard() {
+  updateReportCard();
+  document.getElementById('reportCardBox').classList.toggle('hidden');
+}
+
+function copyReportText() {
+  if (!currentJob) return;
+  const st = computeReportStats();
+  const txt = `【TidyPort · 静港 NAS 体检战报】\n本次标准化重命名 ${st.rename} 项、抢救外挂字幕 ${st.subs} 个、隔离低画质重复版本 ${st.dupe} 项，释放空间 ${st.freeGB} GB（全程零直删，支持一键回滚）。\n极简 Go 单容器仅占 2MB 内存，搭配 CinePort · 影港刮削更丝滑 👉 https://www.szdanchen.cn`;
+  navigator.clipboard.writeText(txt).then(() => toast('已复制战报文案，可直接发社区/朋友圈分享！'));
+}
+
+function downloadReportPNG() {
+  if (!currentJob) return;
+  const st = computeReportStats();
+  const c = document.createElement('canvas');
+  c.width = 960; c.height = 520;
+  const ctx = c.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 960, 520);
+  g.addColorStop(0, '#0b132b'); g.addColorStop(0.55, '#111827'); g.addColorStop(1, '#0c273b');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 960, 520);
+  ctx.strokeStyle = 'rgba(56,189,248,0.45)'; ctx.lineWidth = 2; ctx.strokeRect(20, 20, 920, 480);
+
+  ctx.fillStyle = '#e6edf7'; ctx.font = 'bold 34px -apple-system, PingFang SC, sans-serif';
+  ctx.fillText('TidyPort · 静港 — NAS 影视库体检战报', 56, 86);
+  ctx.fillStyle = '#8ea0c0'; ctx.font = '18px -apple-system, PingFang SC, sans-serif';
+  ctx.fillText(`任务 ${currentJob.id}  |  状态：${currentJob.status}  |  全程零误删 · 支持一键回滚`, 56, 124);
+
+  const items = [
+    ['标准化重命名', st.rename + ' 项', '#38bdf8'],
+    ['抢救外挂字幕', st.subs + ' 个', '#22c55e'],
+    ['隔离重复版本', st.dupe + ' 项', '#f59e0b'],
+    ['释放空间', st.freeGB + ' GB', '#38bdf8']
+  ];
+  items.forEach((it, idx) => {
+    const x = 56 + idx * 218;
+    ctx.fillStyle = 'rgba(15,23,42,0.85)'; ctx.fillRect(x, 168, 200, 160);
+    ctx.strokeStyle = '#23304f'; ctx.strokeRect(x, 168, 200, 160);
+    ctx.fillStyle = '#8ea0c0'; ctx.font = '16px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText(it[0], x + 20, 212);
+    ctx.fillStyle = it[2]; ctx.font = 'bold 34px -apple-system, PingFang SC, sans-serif';
+    ctx.fillText(it[1], x + 20, 278);
+  });
+
+  ctx.fillStyle = '#cbd5e1'; ctx.font = '18px -apple-system, PingFang SC, sans-serif';
+  ctx.fillText('Go 单容器轻量架构（< 2MB 常驻内存）· 豆瓣 / TMDB 黄金命名标准', 56, 404);
+  ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 18px -apple-system, PingFang SC, sans-serif';
+  ctx.fillText('苏州澹宸 Port 家庭数字铁三角：远港 · 静港 · 影港  |  https://www.szdanchen.cn', 56, 446);
+
+  const a = document.createElement('a');
+  a.download = `TidyPort-战报-${currentJob.id}.png`;
+  a.href = c.toDataURL('image/png');
+  a.click();
+  toast('已导出战报图片 PNG');
+}
+
 function renderPlan(job, ops) {
+  currentJob = job;
+  currentOps = ops;
   document.getElementById('planSummary').classList.remove('hidden');
   document.getElementById('planMeta').textContent = `Job ${job.id} | 状态: ${job.status} | 建议操作: ${ops.length} 条 | 预计释放: ${(job.estimated_free_mb/1024).toFixed(2)} GB`;
   document.getElementById('btnApply').disabled = job.status !== 'PLANNED' || ops.length === 0;
+  updateReportCard();
+  if (job.status === 'APPLIED') {
+    document.getElementById('reportCardBox').classList.remove('hidden');
+  }
   const tb = document.getElementById('planTable');
   if (!ops.length) {
     tb.innerHTML = '<tr><td colspan="5" style="color:var(--ok)">太棒了！当前媒体库已非常整洁，无需变更。</td></tr>';
@@ -208,11 +329,11 @@ async function toggleOp(jobId, opId, selected) {
 }
 
 async function applyCurrentJob() {
-  if (!currentJobId || !confirm('确认执行已勾选的操作吗？重复文件仅移入隔离区，后续可一键 Undo 回滚。')) return;
-  const res = await fetch(`/api/v1/jobs/${currentJobId}/apply`, { method: 'POST' }).then(x => x.json());
+  if (!currentJob || !confirm('确认执行已勾选的操作吗？重复文件仅移入隔离区，后续可一键 Undo 回滚。')) return;
+  const res = await fetch(`/api/v1/jobs/${currentJob.id}/apply`, { method: 'POST' }).then(x => x.json());
   if (!res.ok) return toast('执行失败: ' + res.error);
   renderPlan(res.job, res.operations || []);
-  toast('执行完成，状态: ' + res.job.status);
+  toast('执行完成，状态: ' + res.job.status + '，已自动生成体检战报卡！');
 }
 
 async function loadJobs() {
@@ -236,7 +357,6 @@ async function loadJobs() {
 async function viewJob(id) {
   const res = await fetch(`/api/v1/jobs/${id}`).then(x => x.json());
   if (!res.ok) return;
-  currentJobId = id;
   showTab('plan', document.querySelector('nav button'));
   renderPlan(res.job, res.operations || []);
 }

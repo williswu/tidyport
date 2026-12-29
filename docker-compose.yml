@@ -1,6 +1,6 @@
 services:
   tidyport:
-    image: tidyport:latest
+    image: ghcr.io/williswu/tidyport:latest
     container_name: tidyport
     restart: unless-stopped
     ports:
