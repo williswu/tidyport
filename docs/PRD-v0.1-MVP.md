@@ -1,8 +1,8 @@
-# PRD v0.1 — TidyPort · 净港（Phase 1 Docker MVP）
+# PRD v0.1 — TidyPort · 静港（Phase 1 Docker MVP）
 
-> **正式品牌**：**TidyPort · 净港**（`tidyport`）  
+> **正式品牌**：**TidyPort · 静港**（`tidyport`）  
 > **所属公司**：苏州澹宸信息科技有限公司  
-> **生态矩阵**：`HomePort` + `CinePort · 影港` + **`TidyPort · 净港`**（「Port 家庭数字铁三角」）  
+> **生态矩阵**：`HomePort` + `CinePort · 影港` + **`TidyPort · 静港`**（「Port 家庭数字铁三角」）  
 > **正式仓库目录**：`/Users/weiwu/projects/tidyport`
 
 ---

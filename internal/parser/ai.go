@@ -146,7 +146,7 @@ func (e *Engine) callOpenAI(ctx context.Context, sig model.MediaSignal, st model
 		endpoint += "/chat/completions"
 	}
 
-	sysPrompt := `你是 TidyPort 净港的影视片名识别专家。根据提供的多信号 JSON，输出严格符合豆瓣与 TMDB 标准的单条 JSON（不要 Markdown 代码块）：
+	sysPrompt := `你是 TidyPort 静港的影视片名识别专家。根据提供的多信号 JSON，输出严格符合豆瓣与 TMDB 标准的单条 JSON（不要 Markdown 代码块）：
 {"canonical_zh":"豆瓣简体主译名","canonical_orig":"TMDB原语言/英文片名","release_year":2024,"media_type":"movie|tv|extra","season":0,"episode":0,"part":"","is_extra":false,"confidence":0.95,"reason":"简短依据"}
 规则：
 1. 还原国内资源站拼音缩写/谐音/拆字（如 sjb爸爸->摔跤吧！爸爸 2016，xd联盟->侠盗联盟 2017，大丨风杀->大风杀 2025）。

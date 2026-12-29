@@ -1,4 +1,4 @@
-# AGENTS.md — TidyPort · 净港（NAS AI 智能文件与影视整理管家）
+# AGENTS.md — TidyPort · 静港（NAS AI 智能文件与影视整理管家）
 
 本文件定义了本仓库（`/Users/weiwu/projects/tidyport`）所有 AI Agent（本地与云端 Remote Agent）必须严格遵守的工程规范与安全红线。
 
@@ -6,7 +6,7 @@
 
 ## 1. 产品定位与工程铁律
 
-- **正式品牌**：**TidyPort · 净港**（仓库与镜像标识：`tidyport`），与公司 `HomePort`、`CinePort · 影港` 共同组成苏州澹宸「Port 家庭数字铁三角」。
+- **正式品牌**：**TidyPort · 静港**（仓库与镜像标识：`tidyport`），与公司 `HomePort`、`CinePort · 影港` 共同组成苏州澹宸「Port 家庭数字铁三角」。
 - **产品定位**：面向飞牛 fnOS / 群晖 DSM / 威联通 QNAP 等 NAS 平台的轻量级 **AI 智能文件与影视整理管家**。
 - **极致轻量（适配低功耗 NAS）**：
   - 后端使用 **Go 单二进制**（纯 Go / 无重型 CGO 或 Python 依赖，SQLite 优先采用 `modernc.org/sqlite` 纯 Go 驱动），运行时常驻内存目标 **`< 50 MB`**，兼容双核 J3355 / N100 / ARM64 NAS。

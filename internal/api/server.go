@@ -88,7 +88,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	_, err := os.Stat(st.MediaRoot)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":                true,
-		"app":               "TidyPort · 净港",
+		"app":               "TidyPort · 静港",
 		"version":           Version,
 		"media_root":        st.MediaRoot,
 		"media_root_exists": err == nil,

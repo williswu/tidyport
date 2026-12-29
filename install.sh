@@ -6,7 +6,7 @@ PORT="${TIDYPORT_PORT:-18900}"
 MEDIA_DIR="${TIDYPORT_MEDIA_DIR:-/volume1/影视}"
 
 echo "=========================================="
-echo "  TidyPort · 净港 — NAS AI 智能整理管家"
+echo "  TidyPort · 静港 — NAS AI 智能整理管家"
 echo "=========================================="
 echo "安装目录 : ${APP_DIR}"
 echo "媒体目录 : ${MEDIA_DIR}"
@@ -43,4 +43,4 @@ else
 fi
 
 echo ""
-echo "TidyPort · 净港 已启动！请在浏览器打开: http://<你的NAS-IP>:${PORT}"
+echo "TidyPort · 静港 已启动！请在浏览器打开: http://<你的NAS-IP>:${PORT}"

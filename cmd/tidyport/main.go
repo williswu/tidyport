@@ -43,7 +43,7 @@ func main() {
 	}
 
 	go func() {
-		log.Printf("TidyPort · 净港 (%s) listening on %s | data=%s media=%s", api.Version, addr, dataDir, mediaDir)
+		log.Printf("TidyPort · 静港 (%s) listening on %s | data=%s media=%s", api.Version, addr, dataDir, mediaDir)
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("listen failed: %v", err)
 		}
