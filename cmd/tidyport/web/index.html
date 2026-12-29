@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TidyPort · 净港 — NAS AI 智能整理管家</title>
+<style>
+  :root {
+    --bg: #0b1020; --card: #121a2f; --border: #23304f; --text: #e6edf7;
+    --muted: #8ea0c0; --accent: #38bdf8; --ok: #22c55e; --warn: #f59e0b; --danger: #ef4444;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; background: var(--bg); color: var(--text); }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 16px 24px; border-bottom: 1px solid var(--border); background: #0f1629; }
+  .brand { display: flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(56,189,248,.15); color: var(--accent); border: 1px solid rgba(56,189,248,.35); }
+  nav { display: flex; gap: 8px; }
+  nav button { background: transparent; border: 1px solid var(--border); color: var(--muted); padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 13px; }
+  nav button.active { background: rgba(56,189,248,.15); color: var(--accent); border-color: var(--accent); }
+  main { max-width: 1200px; margin: 24px auto; padding: 0 20px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 18px; }
+  .stat-label { font-size: 12px; color: var(--muted); }
+  .stat-val { font-size: 24px; font-weight: 700; margin-top: 6px; }
+  .btn { background: var(--accent); color: #06101f; border: none; padding: 9px 16px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 13px; }
+  .btn.secondary { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  .btn.warn { background: var(--warn); color: #1a1100; }
+  .btn.danger { background: var(--danger); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input, select { background: #0a1020; border: 1px solid var(--border); color: var(--text); padding: 8px 12px; border-radius: 8px; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+  .tag.RENAME_VID { background: rgba(56,189,248,.16); color: #7dd3fc; }
+  .tag.RESCUE_SUB { background: rgba(34,197,94,.16); color: #86efac; }
+  .tag.QUARANTINE_DUPE { background: rgba(245,158,11,.18); color: #fcd34d; }
+  .hidden { display: none; }
+  .notice { padding: 10px 14px; border-radius: 8px; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.3); color: #bbf7d0; font-size: 13px; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span>TidyPort · 净港</span>
+    <span class="badge">Phase 1 MVP</span>
+  </div>
+  <nav>
+    <button class="active" onclick="showTab('plan', this)">扫描与预览</button>
+    <button onclick="showTab('jobs', this)">任务与回滚</button>
+    <button onclick="showTab('quarantine', this)">隔离区</button>
+    <button onclick="showTab('settings', this)">AI 与设置</button>
+  </nav>
+</header>
+
+<main>
+  <div class="grid" id="healthGrid">
+    <div class="card"><div class="stat-label">服务状态</div><div class="stat-val" id="hStatus">检查中...</div></div>
+    <div class="card"><div class="stat-label">常驻内存</div><div class="stat-val" id="hMem">--</div></div>
+    <div class="card"><div class="stat-label">媒体挂载根目录</div><div class="stat-val" style="font-size:15px" id="hRoot">--</div></div>
+    <div class="card"><div class="stat-label">安全保护模式</div><div class="stat-val" style="font-size:15px;color:var(--ok)">Dry-Run + 零直删 + Undo</div></div>
+  </div>
+
+  <div id="msgBox" class="notice hidden"></div>
+
+  <!-- TAB 1: PLAN -->
+  <section id="tab-plan" class="card">
+    <div class="row" style="justify-content:space-between;margin-bottom:14px">
+      <div>
+        <h3 style="margin:0 0 4px 0">AI 智能扫描与 Dry-Run 预览</h3>
+        <div style="font-size:12px;color:var(--muted)">先预览变更清单，确认后再执行；重复低画质文件仅移入隔离区，绝不直接删除。</div>
+      </div>
+      <div class="row">
+        <select id="planKind">
+          <option value="organize_media">全量标准化 + 字幕抢救 + 画质去重</option>
+          <option value="dedupe_media">仅画质择优去重</option>
+        </select>
+        <input id="planRoot" placeholder="媒体路径（留空用默认）" style="width:220px" />
+        <button class="btn" id="btnPlan" onclick="runPlan()">开始 Dry-Run 扫描</button>
+      </div>
+    </div>
+    <div id="planSummary" class="hidden" style="margin-bottom:12px">
+      <div class="row" style="justify-content:space-between">
+        <div id="planMeta" style="font-size:13px;color:var(--muted)"></div>
+        <button class="btn warn" id="btnApply" onclick="applyCurrentJob()">确认执行已勾选操作</button>
+      </div>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>选</th><th>类型</th><th>原路径 → 目标路径</th><th>依据与置信度</th><th>状态</th></tr></thead>
+        <tbody id="planTable"><tr><td colspan="5" style="color:var(--muted)">点击右上角「开始 Dry-Run 扫描」生成预览计划。</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- TAB 2: JOBS -->
+  <section id="tab-jobs" class="card hidden">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h3 style="margin:0">历史任务与一键回滚（Undo）</h3>
+      <button class="btn secondary" onclick="loadJobs()">刷新</button>
+    </div>
+    <table>
+      <thead><tr><th>Job ID</th><th>类型</th><th>状态</th><th>操作数</th><th>预计释放</th><th>操作</th></tr></thead>
+      <tbody id="jobsTable"></tbody>
+    </table>
+  </section>
+
+  <!-- TAB 3: QUARANTINE -->
+  <section id="tab-quarantine" class="card hidden">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h3 style="margin:0">_待清理_隔离区管理</h3>
+      <button class="btn secondary" onclick="loadQuarantine()">刷新</button>
+    </div>
+    <table>
+      <thead><tr><th>批次</th><th>文件数</th><th>占用空间</th><th>示例文件</th><th>操作</th></tr></thead>
+      <tbody id="quarTable"></tbody>
+    </table>
+  </section>
+
+  <!-- TAB 4: SETTINGS -->
+  <section id="tab-settings" class="card hidden">
+    <h3 style="margin-top:0">AI 模型与 TMDB 设置（支持 BYOK / new-api）</h3>
+    <div style="display:grid;gap:12px;max-width:600px">
+      <label>OpenAI 兼容接口地址 (Base URL)<br><input id="sBaseURL" style="width:100%" placeholder="https://api.openai.com/v1 或 http://192.168.4.250:3000/v1"></label>
+      <label>模型名称<br><input id="sModel" style="width:100%" placeholder="gpt-4o-mini / deepseek-chat / gemini-2.5-flash"></label>
+      <label>LLM API Key（留空或 *** 保持不变）<br><input id="sLLMKey" type="password" style="width:100%" placeholder="sk-..."></label>
+      <label>TMDB API Key（可选，用于双库精准校验）<br><input id="sTMDBKey" type="password" style="width:100%"></label>
+      <label>默认媒体根目录<br><input id="sMediaRoot" style="width:100%" placeholder="/media"></label>
+      <div><button class="btn" onclick="saveSettings()">保存配置</button></div>
+    </div>
+  </section>
+</main>
+
+<script>
+let currentJobId = null;
+
+function toast(msg) {
+  const box = document.getElementById('msgBox');
+  box.textContent = msg;
+  box.classList.remove('hidden');
+  setTimeout(() => box.classList.add('hidden'), 5000);
+}
+
+function showTab(name, btn) {
+  document.querySelectorAll('main section').forEach(s => s.classList.add('hidden'));
+  document.getElementById('tab-' + name).classList.remove('hidden');
+  document.querySelectorAll('nav button').forEach(b => b.classList.remove('active'));
+  if (btn) btn.classList.add('active');
+  if (name === 'jobs') loadJobs();
+  if (name === 'quarantine') loadQuarantine();
+  if (name === 'settings') loadSettings();
+}
+
+async function loadHealth() {
+  const r = await fetch('/api/v1/health').then(x => x.json());
+  document.getElementById('hStatus').textContent = r.ok ? '运行正常 (' + r.version + ')' : '异常';
+  document.getElementById('hMem').textContent = r.alloc_mb.toFixed(1) + ' MB';
+  document.getElementById('hRoot').textContent = r.media_root + (r.media_root_exists ? ' ✓' : ' (未挂载)');
+}
+
+async function runPlan() {
+  const btn = document.getElementById('btnPlan');
+  btn.disabled = true; btn.textContent = '扫描识别中...';
+  try {
+    const res = await fetch('/api/v1/jobs/plan', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        kind: document.getElementById('planKind').value,
+        root_path: document.getElementById('planRoot').value.trim()
+      })
+    }).then(x => x.json());
+    if (!res.ok) return toast('扫描失败: ' + res.error);
+    currentJobId = res.job.id;
+    renderPlan(res.job, res.operations || []);
+    toast('Dry-Run 完成：共生成 ' + (res.operations || []).length + ' 条建议操作（尚未修改任何文件）');
+  } finally {
+    btn.disabled = false; btn.textContent = '开始 Dry-Run 扫描';
+  }
+}
+
+function renderPlan(job, ops) {
+  document.getElementById('planSummary').classList.remove('hidden');
+  document.getElementById('planMeta').textContent = `Job ${job.id} | 状态: ${job.status} | 建议操作: ${ops.length} 条 | 预计释放: ${(job.estimated_free_mb/1024).toFixed(2)} GB`;
+  document.getElementById('btnApply').disabled = job.status !== 'PLANNED' || ops.length === 0;
+  const tb = document.getElementById('planTable');
+  if (!ops.length) {
+    tb.innerHTML = '<tr><td colspan="5" style="color:var(--ok)">太棒了！当前媒体库已非常整洁，无需变更。</td></tr>';
+    return;
+  }
+  tb.innerHTML = ops.map(o => `
+    <tr>
+      <td><input type="checkbox" ${o.selected ? 'checked' : ''} ${o.status !== 'PENDING' ? 'disabled' : ''} onchange="toggleOp('${job.id}', ${o.id}, this.checked)"></td>
+      <td><span class="tag ${o.op_type}">${o.op_type}</span></td>
+      <td class="mono"><div style="color:var(--muted)">${o.src_path}</div><div>→ ${o.dst_path}</div></td>
+      <td>${o.reason} <span style="color:var(--muted)">(${Math.round(o.confidence*100)}%)</span></td>
+      <td>${o.status}</td>
+    </tr>
+  `).join('');
+}
+
+async function toggleOp(jobId, opId, selected) {
+  await fetch(`/api/v1/jobs/${jobId}/operations`, {
+    method: 'PATCH', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ patches: [{ id: opId, selected }] })
+  });
+}
+
+async function applyCurrentJob() {
+  if (!currentJobId || !confirm('确认执行已勾选的操作吗？重复文件仅移入隔离区，后续可一键 Undo 回滚。')) return;
+  const res = await fetch(`/api/v1/jobs/${currentJobId}/apply`, { method: 'POST' }).then(x => x.json());
+  if (!res.ok) return toast('执行失败: ' + res.error);
+  renderPlan(res.job, res.operations || []);
+  toast('执行完成，状态: ' + res.job.status);
+}
+
+async function loadJobs() {
+  const res = await fetch('/api/v1/jobs').then(x => x.json());
+  const tb = document.getElementById('jobsTable');
+  tb.innerHTML = (res.jobs || []).map(j => `
+    <tr>
+      <td class="mono">${j.id}</td>
+      <td>${j.kind}</td>
+      <td>${j.status}</td>
+      <td>${j.applied_ops}/${j.total_ops}</td>
+      <td>${(j.estimated_free_mb/1024).toFixed(2)} GB</td>
+      <td class="row">
+        <button class="btn secondary" onclick="viewJob('${j.id}')">查看</button>
+        ${(j.status === 'APPLIED' || j.status === 'PARTIAL') ? `<button class="btn warn" onclick="undoJob('${j.id}')">一键回滚</button>` : ''}
+      </td>
+    </tr>
+  `).join('') || '<tr><td colspan="6" style="color:var(--muted)">暂无任务记录</td></tr>';
+}
+
+async function viewJob(id) {
+  const res = await fetch(`/api/v1/jobs/${id}`).then(x => x.json());
+  if (!res.ok) return;
+  currentJobId = id;
+  showTab('plan', document.querySelector('nav button'));
+  renderPlan(res.job, res.operations || []);
+}
+
+async function undoJob(id) {
+  if (!confirm(`确认一键回滚任务 ${id} 吗？`)) return;
+  const res = await fetch(`/api/v1/jobs/${id}/undo`, { method: 'POST' }).then(x => x.json());
+  if (!res.ok) return toast('回滚失败: ' + res.error);
+  toast('已成功回滚任务 ' + id);
+  loadJobs();
+}
+
+async function loadQuarantine() {
+  const res = await fetch('/api/v1/quarantine').then(x => x.json());
+  const tb = document.getElementById('quarTable');
+  tb.innerHTML = (res.batches || []).map(b => `
+    <tr>
+      <td class="mono">${b.job_id}</td>
+      <td>${b.file_count}</td>
+      <td>${(b.total_size_mb/1024).toFixed(2)} GB</td>
+      <td class="mono">${(b.sample_files || []).join('<br>')}</td>
+      <td><button class="btn danger" onclick="purgeQuar('${b.job_id}')">彻底清空</button></td>
+    </tr>
+  `).join('') || '<tr><td colspan="5" style="color:var(--muted)">隔离区为空</td></tr>';
+}
+
+async function purgeQuar(id) {
+  if (!confirm(`确认永久删除隔离区批次 ${id} 吗？此操作不可逆！`)) return;
+  const res = await fetch(`/api/v1/quarantine/${id}`, { method: 'DELETE' }).then(x => x.json());
+  if (!res.ok) return toast('清空失败: ' + res.error);
+  toast('已清空隔离区 ' + id);
+  loadQuarantine();
+}
+
+async function loadSettings() {
+  const res = await fetch('/api/v1/settings').then(x => x.json());
+  if (!res.ok) return;
+  const s = res.settings;
+  document.getElementById('sBaseURL').value = s.llm_base_url || '';
+  document.getElementById('sModel').value = s.llm_model || '';
+  document.getElementById('sLLMKey').value = s.llm_api_key || '';
+  document.getElementById('sTMDBKey').value = s.tmdb_api_key || '';
+  document.getElementById('sMediaRoot').value = s.media_root || '';
+}
+
+async function saveSettings() {
+  const res = await fetch('/api/v1/settings', {
+    method: 'PUT', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      llm_base_url: document.getElementById('sBaseURL').value.trim(),
+      llm_model: document.getElementById('sModel').value.trim(),
+      llm_api_key: document.getElementById('sLLMKey').value.trim(),
+      tmdb_api_key: document.getElementById('sTMDBKey').value.trim(),
+      media_root: document.getElementById('sMediaRoot').value.trim()
+    })
+  }).then(x => x.json());
+  toast(res.ok ? '配置已保存' : '保存失败: ' + res.error);
+  loadHealth();
+}
+
+loadHealth();
+</script>
+</body>
+</html>
