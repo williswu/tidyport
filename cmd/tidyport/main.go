@@ -40,6 +40,7 @@ func main() {
 	appCtx, appCancel := context.WithCancel(context.Background())
 	defer appCancel()
 	apiSrv.StartUpdater(appCtx)
+	apiSrv.StartScheduler(appCtx)
 
 	srv := &http.Server{
 		Addr:              addr,

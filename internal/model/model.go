@@ -14,6 +14,15 @@ type Settings struct {
 	InstanceID               string `json:"instance_id,omitempty"`
 	UpdateCheckEnabled       bool   `json:"update_check_enabled"`
 	UpdateCheckDisabledByEnv bool   `json:"update_check_disabled_by_env,omitempty"`
+	ScheduleEnabled          bool   `json:"schedule_enabled"`
+	ScheduleIntervalHours    int    `json:"schedule_interval_hours"`
+	ScheduleMode             string `json:"schedule_mode"`
+	LastScheduleAt           string `json:"last_schedule_at,omitempty"`
+	LastScheduleSummary      string `json:"last_schedule_summary,omitempty"`
+	WebhookType              string `json:"webhook_type"`
+	WebhookURL               string `json:"webhook_url,omitempty"`
+	WebhookURLSet            bool   `json:"webhook_url_set"`
+	TelegramChatID           string `json:"telegram_chat_id,omitempty"`
 }
 
 type MediaSignal struct {

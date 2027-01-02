@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -157,17 +158,73 @@ func (s *Store) SetUpdateCheckEnabled(enabled bool) error {
 	return s.SetSetting("update_check_enabled", val)
 }
 
+func (s *Store) SetScheduleSettings(enabled bool, intervalHours int, mode string) error {
+	val := "false"
+	if enabled {
+		val = "true"
+	}
+	if err := s.SetSetting("schedule_enabled", val); err != nil {
+		return err
+	}
+	if intervalHours > 0 {
+		if err := s.SetSetting("schedule_interval_hours", strconv.Itoa(intervalHours)); err != nil {
+			return err
+		}
+	}
+	if mode == "dry_run" || mode == "apply" {
+		if err := s.SetSetting("schedule_mode", mode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Store) RecordScheduleResult(at, summary string) error {
+	if err := s.SetSetting("last_schedule_at", at); err != nil {
+		return err
+	}
+	return s.SetSetting("last_schedule_summary", summary)
+}
+
+func (s *Store) SetWebhookSettings(wType, wURL, tgChatID string) error {
+	if err := s.SetSetting("webhook_type", strings.TrimSpace(wType)); err != nil {
+		return err
+	}
+	if wURL != "" && wURL != "***" {
+		if err := s.SetSetting("webhook_url", strings.TrimSpace(wURL)); err != nil {
+			return err
+		}
+	}
+	return s.SetSetting("telegram_chat_id", strings.TrimSpace(tgChatID))
+}
+
 func (s *Store) LoadSettings(defaultMediaRoot, defaultQuarantine string) model.Settings {
 	instanceID, _ := s.GetOrCreateInstanceID()
+	intervalHours, _ := strconv.Atoi(strings.TrimSpace(s.GetSetting("schedule_interval_hours")))
+	if intervalHours <= 0 {
+		intervalHours = 24
+	}
+	schedMode := strings.TrimSpace(s.GetSetting("schedule_mode"))
+	if schedMode != "apply" {
+		schedMode = "dry_run"
+	}
 	st := model.Settings{
-		LLMBaseURL:         s.GetSetting("llm_base_url"),
-		LLMModel:           s.GetSetting("llm_model"),
-		LLMAPIKey:          s.GetSetting("llm_api_key"),
-		TMDBAPIKey:         s.GetSetting("tmdb_api_key"),
-		MediaRoot:          s.GetSetting("media_root"),
-		QuarantineSubdir:   s.GetSetting("quarantine_subdir"),
-		InstanceID:         instanceID,
-		UpdateCheckEnabled: s.IsUpdateCheckEnabled(),
+		LLMBaseURL:            s.GetSetting("llm_base_url"),
+		LLMModel:              s.GetSetting("llm_model"),
+		LLMAPIKey:             s.GetSetting("llm_api_key"),
+		TMDBAPIKey:            s.GetSetting("tmdb_api_key"),
+		MediaRoot:             s.GetSetting("media_root"),
+		QuarantineSubdir:      s.GetSetting("quarantine_subdir"),
+		InstanceID:            instanceID,
+		UpdateCheckEnabled:    s.IsUpdateCheckEnabled(),
+		ScheduleEnabled:       strings.TrimSpace(strings.ToLower(s.GetSetting("schedule_enabled"))) == "true",
+		ScheduleIntervalHours: intervalHours,
+		ScheduleMode:          schedMode,
+		LastScheduleAt:        s.GetSetting("last_schedule_at"),
+		LastScheduleSummary:   s.GetSetting("last_schedule_summary"),
+		WebhookType:           s.GetSetting("webhook_type"),
+		WebhookURL:            s.GetSetting("webhook_url"),
+		TelegramChatID:        s.GetSetting("telegram_chat_id"),
 	}
 	if st.MediaRoot == "" {
 		st.MediaRoot = defaultMediaRoot
@@ -180,6 +237,7 @@ func (s *Store) LoadSettings(defaultMediaRoot, defaultQuarantine string) model.S
 	}
 	st.LLMAPIKeySet = st.LLMAPIKey != ""
 	st.TMDBAPIKeySet = st.TMDBAPIKey != ""
+	st.WebhookURLSet = st.WebhookURL != ""
 	return st
 }
 

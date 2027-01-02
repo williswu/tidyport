@@ -190,6 +190,48 @@
       <label>TMDB API Key（可选，用于双库精准校验）<br><input id="sTMDBKey" type="password" style="width:100%"></label>
       <label>默认媒体根目录<br><input id="sMediaRoot" style="width:100%" placeholder="/media"></label>
       <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px">
+        <div style="font-weight:600;margin-bottom:8px">定时增量巡检</div>
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-bottom:8px">
+          <input id="sSchedEnabled" type="checkbox">
+          <span>开启后台定时巡检</span>
+        </label>
+        <div class="row" style="margin-bottom:6px">
+          <label>巡检间隔
+            <select id="sSchedInterval">
+              <option value="6">每 6 小时</option>
+              <option value="12">每 12 小时</option>
+              <option value="24" selected>每 24 小时</option>
+              <option value="168">每 7 天 (168h)</option>
+            </select>
+          </label>
+          <label>巡检模式
+            <select id="sSchedMode">
+              <option value="dry_run" selected>仅只读体检（安全推荐）</option>
+              <option value="apply">自动执行整理</option>
+            </select>
+          </label>
+        </div>
+        <div id="sSchedLast" style="font-size:12px;color:var(--muted)"></div>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px">
+        <div style="font-weight:600;margin-bottom:8px">Webhook 战报推送</div>
+        <div style="display:grid;gap:8px">
+          <label>推送渠道<br>
+            <select id="sWebhookType" style="width:100%">
+              <option value="">关闭推送</option>
+              <option value="wecom">企业微信机器人</option>
+              <option value="feishu">飞书机器人</option>
+              <option value="dingtalk">钉钉机器人</option>
+              <option value="telegram">Telegram Bot</option>
+              <option value="generic">通用 JSON Webhook</option>
+            </select>
+          </label>
+          <label>Webhook URL（Telegram 可填 Bot Token；留空或 *** 保持不变）<br><input id="sWebhookURL" type="password" style="width:100%" placeholder="https://..."></label>
+          <label>Telegram Chat ID（仅 Telegram 需要）<br><input id="sTgChatID" style="width:100%" placeholder="-1001234567890"></label>
+          <div><button type="button" class="btn secondary" onclick="testWebhook()">发送测试通知</button></div>
+        </div>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px">
         <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
           <input id="sUpdateCheck" type="checkbox" checked>
           <span>开启透明版本检查与匿名装机统计</span>
@@ -478,6 +520,15 @@ async function loadSettings() {
   document.getElementById('sLLMKey').value = s.llm_api_key || '';
   document.getElementById('sTMDBKey').value = s.tmdb_api_key || '';
   document.getElementById('sMediaRoot').value = s.media_root || '';
+  document.getElementById('sSchedEnabled').checked = !!s.schedule_enabled;
+  document.getElementById('sSchedInterval').value = String(s.schedule_interval_hours || 24);
+  document.getElementById('sSchedMode').value = s.schedule_mode || 'dry_run';
+  document.getElementById('sSchedLast').textContent = s.last_schedule_at
+    ? `上次巡检：${s.last_schedule_at} — ${s.last_schedule_summary || ''}`
+    : '尚无定时巡检记录';
+  document.getElementById('sWebhookType').value = s.webhook_type || '';
+  document.getElementById('sWebhookURL').value = s.webhook_url || '';
+  document.getElementById('sTgChatID').value = s.telegram_chat_id || '';
   const chk = document.getElementById('sUpdateCheck');
   chk.checked = s.update_check_enabled !== false;
   chk.disabled = !!s.update_check_disabled_by_env;
@@ -498,11 +549,29 @@ async function saveSettings() {
       llm_api_key: document.getElementById('sLLMKey').value.trim(),
       tmdb_api_key: document.getElementById('sTMDBKey').value.trim(),
       media_root: document.getElementById('sMediaRoot').value.trim(),
+      schedule_enabled: document.getElementById('sSchedEnabled').checked,
+      schedule_interval_hours: parseInt(document.getElementById('sSchedInterval').value, 10) || 24,
+      schedule_mode: document.getElementById('sSchedMode').value,
+      webhook_type: document.getElementById('sWebhookType').value,
+      webhook_url: document.getElementById('sWebhookURL').value.trim(),
+      telegram_chat_id: document.getElementById('sTgChatID').value.trim(),
       update_check_enabled: document.getElementById('sUpdateCheck').checked
     })
   }).then(x => x.json());
   toast(res.ok ? '配置已保存' : '保存失败: ' + res.error);
   loadHealth();
+}
+
+async function testWebhook() {
+  const res = await fetch('/api/v1/webhook/test', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({
+      webhook_type: document.getElementById('sWebhookType').value,
+      webhook_url: document.getElementById('sWebhookURL').value.trim(),
+      telegram_chat_id: document.getElementById('sTgChatID').value.trim()
+    })
+  }).then(x => x.json());
+  toast(res.ok ? '测试通知发送成功' : '发送失败: ' + res.error);
 }
 
 loadHealth();

@@ -12,8 +12,10 @@ import (
 	"github.com/williswu/tidyport/internal/db"
 	"github.com/williswu/tidyport/internal/executor"
 	"github.com/williswu/tidyport/internal/model"
+	"github.com/williswu/tidyport/internal/notify"
 	"github.com/williswu/tidyport/internal/parser"
 	"github.com/williswu/tidyport/internal/planner"
+	"github.com/williswu/tidyport/internal/scheduler"
 	"github.com/williswu/tidyport/internal/updater"
 )
 
@@ -24,6 +26,7 @@ type Server struct {
 	engine           *parser.Engine
 	runner           *executor.Runner
 	updater          *updater.Checker
+	sched            *scheduler.Runner
 	defaultMediaRoot string
 	defaultQuar      string
 	indexHTML        []byte
@@ -31,11 +34,14 @@ type Server struct {
 }
 
 func NewServer(store *db.Store, defaultMediaRoot, defaultQuar string, indexHTML []byte) *Server {
+	eng := parser.NewEngine(store)
+	execRunner := executor.NewRunner(store)
 	s := &Server{
 		store:            store,
-		engine:           parser.NewEngine(store),
-		runner:           executor.NewRunner(store),
+		engine:           eng,
+		runner:           execRunner,
 		updater:          updater.NewChecker(store, Version),
+		sched:            scheduler.NewRunner(store, eng, execRunner, defaultMediaRoot, defaultQuar),
 		defaultMediaRoot: defaultMediaRoot,
 		defaultQuar:      defaultQuar,
 		indexHTML:        indexHTML,
@@ -48,6 +54,11 @@ func NewServer(store *db.Store, defaultMediaRoot, defaultQuar string, indexHTML 
 // StartUpdater starts the background update checker after a short delay.
 func (s *Server) StartUpdater(ctx context.Context) {
 	s.updater.Start(ctx, 3*time.Second)
+}
+
+// StartScheduler starts the background incremental inspection scheduler.
+func (s *Server) StartScheduler(ctx context.Context) {
+	s.sched.Start(ctx)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +76,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("/", s.handleIndex)
 	s.mux.HandleFunc("/api/v1/health", s.handleHealth)
 	s.mux.HandleFunc("/api/v1/settings", s.handleSettings)
+	s.mux.HandleFunc("/api/v1/webhook/test", s.handleWebhookTest)
 	s.mux.HandleFunc("/api/v1/jobs/plan", s.handlePlan)
 	s.mux.HandleFunc("/api/v1/jobs", s.handleJobsList)
 	s.mux.HandleFunc("/api/v1/jobs/", s.handleJobAction)
@@ -121,11 +133,15 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if st.TMDBAPIKey != "" {
 			st.TMDBAPIKey = "***"
 		}
+		if st.WebhookURL != "" {
+			st.WebhookURL = "***"
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "settings": st})
 	case http.MethodPut:
 		var raw struct {
 			model.Settings
 			UpdateCheckEnabled *bool `json:"update_check_enabled"`
+			ScheduleEnabled    *bool `json:"schedule_enabled"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
@@ -140,6 +156,33 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusInternalServerError, err.Error())
 				return
 			}
+		}
+		if raw.ScheduleEnabled != nil || raw.ScheduleIntervalHours > 0 || raw.ScheduleMode != "" {
+			cur := s.store.LoadSettings(s.defaultMediaRoot, s.defaultQuar)
+			en := cur.ScheduleEnabled
+			if raw.ScheduleEnabled != nil {
+				en = *raw.ScheduleEnabled
+			}
+			iv := cur.ScheduleIntervalHours
+			if raw.ScheduleIntervalHours > 0 {
+				iv = raw.ScheduleIntervalHours
+			}
+			md := cur.ScheduleMode
+			if raw.ScheduleMode != "" {
+				md = raw.ScheduleMode
+			}
+			if err := s.store.SetScheduleSettings(en, iv, md); err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		}
+		if raw.WebhookType != "" || raw.WebhookURL != "" || raw.TelegramChatID != "" {
+			if err := s.store.SetWebhookSettings(raw.WebhookType, raw.WebhookURL, raw.TelegramChatID); err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+		} else if raw.WebhookType == "" && raw.UpdateCheckEnabled == nil && raw.ScheduleEnabled == nil {
+			// explicit clear only when webhook_type is explicitly sent as empty in full save
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:
@@ -245,6 +288,13 @@ func (s *Server) handleJobAction(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			_, ops, _ := s.store.GetJob(jobID)
+			st := s.store.LoadSettings(s.defaultMediaRoot, s.defaultQuar)
+			if st.WebhookType != "" && st.WebhookURL != "" {
+				rep := notify.BuildReportFromOps("apply", jobID, ops, job.EstimatedFreeMB)
+				go func() {
+					_ = notify.SendWebhook(context.Background(), st.WebhookType, st.WebhookURL, st.TelegramChatID, rep)
+				}()
+			}
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "job": job, "operations": ops})
 			return
 
@@ -289,6 +339,44 @@ func (s *Server) handleQuarantineDelete(w http.ResponseWriter, r *http.Request) 
 	jobID := strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/v1/quarantine/"), "/")
 	st := s.store.LoadSettings(s.defaultMediaRoot, s.defaultQuar)
 	if err := executor.PurgeQuarantine(st.MediaRoot, st.QuarantineSubdir, jobID); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) handleWebhookTest(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var req struct {
+		WebhookType    string `json:"webhook_type"`
+		WebhookURL     string `json:"webhook_url"`
+		TelegramChatID string `json:"telegram_chat_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+
+	st := s.store.LoadSettings(s.defaultMediaRoot, s.defaultQuar)
+	wType := strings.TrimSpace(req.WebhookType)
+	if wType == "" {
+		wType = st.WebhookType
+	}
+	wURL := strings.TrimSpace(req.WebhookURL)
+	if wURL == "" || wURL == "***" {
+		wURL = st.WebhookURL
+	}
+	tgID := strings.TrimSpace(req.TelegramChatID)
+	if tgID == "" {
+		tgID = st.TelegramChatID
+	}
+
+	err := notify.SendWebhook(r.Context(), wType, wURL, tgID, notify.Report{
+		Title:   "TidyPort · 静港 测试通知",
+		Mode:    "test",
+		Summary: "Webhook 战报推送通道配置成功！后续定时巡检或整理完成后将自动发送战报。",
+	})
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
