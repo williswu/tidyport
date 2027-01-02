@@ -36,9 +36,14 @@ func main() {
 	}
 	defer store.Close()
 
+	apiSrv := api.NewServer(store, mediaDir, quarSubdir, indexHTML)
+	appCtx, appCancel := context.WithCancel(context.Background())
+	defer appCancel()
+	apiSrv.StartUpdater(appCtx)
+
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           api.NewServer(store, mediaDir, quarSubdir, indexHTML),
+		Handler:           apiSrv,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 

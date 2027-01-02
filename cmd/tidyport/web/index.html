@@ -66,7 +66,11 @@
 
 <main>
   <div class="grid" id="healthGrid">
-    <div class="card"><div class="stat-label">服务状态</div><div class="stat-val" id="hStatus">检查中...</div></div>
+    <div class="card">
+      <div class="stat-label">服务状态</div>
+      <div class="stat-val" id="hStatus">检查中...</div>
+      <div id="hUpdateHint" class="hidden" style="margin-top:6px;font-size:12px;"></div>
+    </div>
     <div class="card"><div class="stat-label">常驻内存</div><div class="stat-val" id="hMem">--</div></div>
     <div class="card"><div class="stat-label">媒体挂载根目录</div><div class="stat-val" style="font-size:15px" id="hRoot">--</div></div>
     <div class="card"><div class="stat-label">安全保护模式</div><div class="stat-val" style="font-size:15px;color:var(--ok)">Dry-Run + 零直删 + Undo</div></div>
@@ -166,6 +170,15 @@
       <label>LLM API Key（留空或 *** 保持不变）<br><input id="sLLMKey" type="password" style="width:100%" placeholder="sk-..."></label>
       <label>TMDB API Key（可选，用于双库精准校验）<br><input id="sTMDBKey" type="password" style="width:100%"></label>
       <label>默认媒体根目录<br><input id="sMediaRoot" style="width:100%" placeholder="/media"></label>
+      <div style="border-top:1px solid var(--border);padding-top:12px;margin-top:4px">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input id="sUpdateCheck" type="checkbox" checked>
+          <span>开启透明版本检查与匿名装机统计</span>
+        </label>
+        <div id="sUpdateDesc" style="font-size:12px;color:var(--muted);margin-top:4px;line-height:1.5">
+          仅在启动后及每 24 小时发送一次轻量请求（版本号、CPU 架构、随机匿名实例 ID），绝不采集任何文件名、路径、媒体标题或 API Key；也可通过环境变量 <code>TIDYPORT_NO_UPDATE_CHECK=1</code> 关闭。
+        </div>
+      </div>
       <div><button class="btn" onclick="saveSettings()">保存配置</button></div>
     </div>
   </section>
@@ -195,6 +208,15 @@ function showTab(name, btn) {
 async function loadHealth() {
   const r = await fetch('/api/v1/health').then(x => x.json());
   document.getElementById('hStatus').textContent = r.ok ? '运行正常 (' + r.version + ')' : '异常';
+  const hint = document.getElementById('hUpdateHint');
+  if (r.update && r.update.update_available) {
+    const ver = r.update.latest_version ? ` (v${r.update.latest_version})` : '';
+    const href = r.update.url || 'https://github.com/williswu/tidyport/releases';
+    hint.innerHTML = `<a href="${esc(href)}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:underline;">有新版本可更新${esc(ver)} ↗</a>`;
+    hint.classList.remove('hidden');
+  } else {
+    hint.classList.add('hidden');
+  }
   document.getElementById('hMem').textContent = r.alloc_mb.toFixed(1) + ' MB';
   document.getElementById('hRoot').textContent = r.media_root + (r.media_root_exists ? ' ✓' : ' (未挂载)');
 }
@@ -400,6 +422,15 @@ async function loadSettings() {
   document.getElementById('sLLMKey').value = s.llm_api_key || '';
   document.getElementById('sTMDBKey').value = s.tmdb_api_key || '';
   document.getElementById('sMediaRoot').value = s.media_root || '';
+  const chk = document.getElementById('sUpdateCheck');
+  chk.checked = s.update_check_enabled !== false;
+  chk.disabled = !!s.update_check_disabled_by_env;
+  const desc = document.getElementById('sUpdateDesc');
+  if (s.update_check_disabled_by_env) {
+    desc.textContent = '当前已通过环境变量（TIDYPORT_NO_UPDATE_CHECK / TIDYPORT_NO_TELEMETRY）强制关闭自动检查更新。';
+  } else {
+    desc.innerHTML = `仅在启动后及每 24 小时发送一次轻量请求（版本号、CPU 架构、随机匿名实例 ID：<code>${esc(s.instance_id || '')}</code>），绝不采集任何文件名、路径、媒体标题或 API Key；也可通过环境变量 <code>TIDYPORT_NO_UPDATE_CHECK=1</code> 关闭。`;
+  }
 }
 
 async function saveSettings() {
@@ -410,7 +441,8 @@ async function saveSettings() {
       llm_model: document.getElementById('sModel').value.trim(),
       llm_api_key: document.getElementById('sLLMKey').value.trim(),
       tmdb_api_key: document.getElementById('sTMDBKey').value.trim(),
-      media_root: document.getElementById('sMediaRoot').value.trim()
+      media_root: document.getElementById('sMediaRoot').value.trim(),
+      update_check_enabled: document.getElementById('sUpdateCheck').checked
     })
   }).then(x => x.json());
   toast(res.ok ? '配置已保存' : '保存失败: ' + res.error);

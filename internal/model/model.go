@@ -3,14 +3,17 @@ package model
 import "time"
 
 type Settings struct {
-	LLMBaseURL       string `json:"llm_base_url"`
-	LLMModel         string `json:"llm_model"`
-	LLMAPIKey        string `json:"llm_api_key,omitempty"`
-	LLMAPIKeySet     bool   `json:"llm_api_key_set"`
-	TMDBAPIKey       string `json:"tmdb_api_key,omitempty"`
-	TMDBAPIKeySet    bool   `json:"tmdb_api_key_set"`
-	MediaRoot        string `json:"media_root"`
-	QuarantineSubdir string `json:"quarantine_subdir"`
+	LLMBaseURL               string `json:"llm_base_url"`
+	LLMModel                 string `json:"llm_model"`
+	LLMAPIKey                string `json:"llm_api_key,omitempty"`
+	LLMAPIKeySet             bool   `json:"llm_api_key_set"`
+	TMDBAPIKey               string `json:"tmdb_api_key,omitempty"`
+	TMDBAPIKeySet            bool   `json:"tmdb_api_key_set"`
+	MediaRoot                string `json:"media_root"`
+	QuarantineSubdir         string `json:"quarantine_subdir"`
+	InstanceID               string `json:"instance_id,omitempty"`
+	UpdateCheckEnabled       bool   `json:"update_check_enabled"`
+	UpdateCheckDisabledByEnv bool   `json:"update_check_disabled_by_env,omitempty"`
 }
 
 type MediaSignal struct {

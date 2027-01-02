@@ -1,17 +1,20 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/williswu/tidyport/internal/db"
 	"github.com/williswu/tidyport/internal/executor"
 	"github.com/williswu/tidyport/internal/model"
 	"github.com/williswu/tidyport/internal/parser"
 	"github.com/williswu/tidyport/internal/planner"
+	"github.com/williswu/tidyport/internal/updater"
 )
 
 const Version = "0.1.0-mvp"
@@ -20,6 +23,7 @@ type Server struct {
 	store            *db.Store
 	engine           *parser.Engine
 	runner           *executor.Runner
+	updater          *updater.Checker
 	defaultMediaRoot string
 	defaultQuar      string
 	indexHTML        []byte
@@ -31,6 +35,7 @@ func NewServer(store *db.Store, defaultMediaRoot, defaultQuar string, indexHTML 
 		store:            store,
 		engine:           parser.NewEngine(store),
 		runner:           executor.NewRunner(store),
+		updater:          updater.NewChecker(store, Version),
 		defaultMediaRoot: defaultMediaRoot,
 		defaultQuar:      defaultQuar,
 		indexHTML:        indexHTML,
@@ -38,6 +43,11 @@ func NewServer(store *db.Store, defaultMediaRoot, defaultQuar string, indexHTML 
 	}
 	s.routes()
 	return s
+}
+
+// StartUpdater starts the background update checker after a short delay.
+func (s *Server) StartUpdater(ctx context.Context) {
+	s.updater.Start(ctx, 3*time.Second)
 }
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -95,6 +105,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"alloc_mb":          float64(ms.Alloc) / (1024 * 1024),
 		"sys_mb":            float64(ms.Sys) / (1024 * 1024),
 		"goroutines":        runtime.NumGoroutine(),
+		"update":            s.updater.Status(),
 	})
 }
 
@@ -102,6 +113,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		st := s.store.LoadSettings(s.defaultMediaRoot, s.defaultQuar)
+		st.UpdateCheckDisabledByEnv = updater.IsDisabledByEnv()
 		// Mask secrets in GET response
 		if st.LLMAPIKey != "" {
 			st.LLMAPIKey = "***"
@@ -111,14 +123,23 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "settings": st})
 	case http.MethodPut:
-		var in model.Settings
-		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		var raw struct {
+			model.Settings
+			UpdateCheckEnabled *bool `json:"update_check_enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
 			writeErr(w, http.StatusBadRequest, "invalid json: "+err.Error())
 			return
 		}
-		if err := s.store.SaveSettings(in); err != nil {
+		if err := s.store.SaveSettings(raw.Settings); err != nil {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if raw.UpdateCheckEnabled != nil {
+			if err := s.store.SetUpdateCheckEnabled(*raw.UpdateCheckEnabled); err != nil {
+				writeErr(w, http.StatusInternalServerError, err.Error())
+				return
+			}
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	default:

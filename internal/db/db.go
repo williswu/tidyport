@@ -1,11 +1,13 @@
 package db
 
 import (
+	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/williswu/tidyport/internal/model"
@@ -29,6 +31,10 @@ func Open(dataDir string) (*Store, error) {
 
 	s := &Store{db: conn}
 	if err := s.migrate(); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	if _, err := s.GetOrCreateInstanceID(); err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
@@ -111,14 +117,57 @@ func (s *Store) SetSetting(key, value string) error {
 	return err
 }
 
+func newUUIDv4() (string, error) {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "", err
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+}
+
+func (s *Store) GetOrCreateInstanceID() (string, error) {
+	if id := strings.TrimSpace(s.GetSetting("instance_id")); id != "" {
+		return id, nil
+	}
+	id, err := newUUIDv4()
+	if err != nil {
+		return "", fmt.Errorf("generate instance_id: %w", err)
+	}
+	if err := s.SetSetting("instance_id", id); err != nil {
+		return "", fmt.Errorf("persist instance_id: %w", err)
+	}
+	return id, nil
+}
+
+func (s *Store) IsUpdateCheckEnabled() bool {
+	v := strings.TrimSpace(strings.ToLower(s.GetSetting("update_check_enabled")))
+	if v == "false" || v == "0" || v == "no" || v == "off" {
+		return false
+	}
+	return true
+}
+
+func (s *Store) SetUpdateCheckEnabled(enabled bool) error {
+	val := "true"
+	if !enabled {
+		val = "false"
+	}
+	return s.SetSetting("update_check_enabled", val)
+}
+
 func (s *Store) LoadSettings(defaultMediaRoot, defaultQuarantine string) model.Settings {
+	instanceID, _ := s.GetOrCreateInstanceID()
 	st := model.Settings{
-		LLMBaseURL:       s.GetSetting("llm_base_url"),
-		LLMModel:         s.GetSetting("llm_model"),
-		LLMAPIKey:        s.GetSetting("llm_api_key"),
-		TMDBAPIKey:       s.GetSetting("tmdb_api_key"),
-		MediaRoot:        s.GetSetting("media_root"),
-		QuarantineSubdir: s.GetSetting("quarantine_subdir"),
+		LLMBaseURL:         s.GetSetting("llm_base_url"),
+		LLMModel:           s.GetSetting("llm_model"),
+		LLMAPIKey:          s.GetSetting("llm_api_key"),
+		TMDBAPIKey:         s.GetSetting("tmdb_api_key"),
+		MediaRoot:          s.GetSetting("media_root"),
+		QuarantineSubdir:   s.GetSetting("quarantine_subdir"),
+		InstanceID:         instanceID,
+		UpdateCheckEnabled: s.IsUpdateCheckEnabled(),
 	}
 	if st.MediaRoot == "" {
 		st.MediaRoot = defaultMediaRoot
