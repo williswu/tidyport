@@ -1,5 +1,7 @@
 services:
   tidyport:
+    # Domestic mirror fallback if ghcr.io is slow:
+    # ghcr.nju.edu.cn/williswu/tidyport:latest or ghcr.m.daocloud.io/williswu/tidyport:latest
     image: ghcr.io/williswu/tidyport:latest
     container_name: tidyport
     restart: unless-stopped

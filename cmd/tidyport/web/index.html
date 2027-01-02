@@ -38,7 +38,7 @@
   .tag.RENAME_VID { background: rgba(56,189,248,.16); color: #7dd3fc; }
   .tag.RESCUE_SUB { background: rgba(34,197,94,.16); color: #86efac; }
   .tag.QUARANTINE_DUPE { background: rgba(245,158,11,.18); color: #fcd34d; }
-  .hidden { display: none; }
+  .hidden { display: none !important; }
   .notice { padding: 10px 14px; border-radius: 8px; background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.3); color: #bbf7d0; font-size: 13px; margin-bottom: 14px; }
   .report-card {
     background: linear-gradient(135deg, #0f1b38 0%, #111827 55%, #0c2334 100%);
@@ -80,6 +80,16 @@
 
   <!-- TAB 1: PLAN -->
   <section id="tab-plan" class="card">
+    <div id="firstRunGuide" class="notice hidden" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+      <div>
+        <div style="font-weight:700;margin-bottom:3px">👋 首次使用？建议先做一次「30 秒零风险只读体检」</div>
+        <div style="font-size:12px;color:var(--muted)">只读取文件名与目录结构，绝不修改、移动或删除任何文件；扫描后可生成《媒体库体检战报卡》，先看效果再决定是否执行。</div>
+      </div>
+      <div class="row">
+        <button class="btn" onclick="runPlan()">立即开始只读体检</button>
+        <button class="btn secondary" onclick="dismissGuide()">暂不提示</button>
+      </div>
+    </div>
     <div class="row" style="justify-content:space-between;margin-bottom:14px">
       <div>
         <h3 style="margin:0 0 4px 0">AI 智能扫描与 Dry-Run 预览</h3>
@@ -164,6 +174,15 @@
   <!-- TAB 4: SETTINGS -->
   <section id="tab-settings" class="card hidden">
     <h3 style="margin-top:0">AI 模型与 TMDB 设置（支持 BYOK / new-api）</h3>
+    <div style="margin-bottom:14px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">一键填充常见模型接口模板（仅填充接口地址与推荐模型名，需自行填写 API Key）：</div>
+      <div class="row">
+        <button type="button" class="btn secondary" onclick="applyModelPreset('deepseek')">DeepSeek</button>
+        <button type="button" class="btn secondary" onclick="applyModelPreset('siliconflow')">硅基流动 SiliconFlow</button>
+        <button type="button" class="btn secondary" onclick="applyModelPreset('sensenova')">商汤日日新</button>
+        <button type="button" class="btn secondary" onclick="applyModelPreset('custom')">自定义 OpenAI 兼容</button>
+      </div>
+    </div>
     <div style="display:grid;gap:12px;max-width:600px">
       <label>OpenAI 兼容接口地址 (Base URL)<br><input id="sBaseURL" style="width:100%" placeholder="https://api.openai.com/v1 或 http://192.168.4.250:3000/v1"></label>
       <label>模型名称<br><input id="sModel" style="width:100%" placeholder="gpt-4o-mini / deepseek-chat / gemini-2.5-flash"></label>
@@ -219,6 +238,43 @@ async function loadHealth() {
   }
   document.getElementById('hMem').textContent = r.alloc_mb.toFixed(1) + ' MB';
   document.getElementById('hRoot').textContent = r.media_root + (r.media_root_exists ? ' ✓' : ' (未挂载)');
+  checkFirstRunGuide();
+}
+
+let guideDismissed = false;
+function dismissGuide() {
+  guideDismissed = true;
+  document.getElementById('firstRunGuide').classList.add('hidden');
+}
+
+async function checkFirstRunGuide() {
+  if (guideDismissed) return;
+  try {
+    const res = await fetch('/api/v1/jobs').then(x => x.json());
+    const el = document.getElementById('firstRunGuide');
+    if (res.ok && Array.isArray(res.jobs) && res.jobs.length === 0) {
+      el.classList.remove('hidden');
+    } else {
+      el.classList.add('hidden');
+    }
+  } catch (_) {}
+}
+
+const MODEL_PRESETS = {
+  deepseek: { label: 'DeepSeek', url: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  siliconflow: { label: '硅基流动 SiliconFlow', url: 'https://api.siliconflow.cn/v1', model: 'Qwen/Qwen2.5-72B-Instruct' },
+  sensenova: { label: '商汤日日新', url: 'https://api.sensenova.cn/compatible-mode/v1', model: 'SenseChat-5' },
+  custom: { label: '自定义 OpenAI 兼容', url: 'http://127.0.0.1:3000/v1', model: 'gpt-4o-mini' }
+};
+
+function applyModelPreset(key) {
+  const p = MODEL_PRESETS[key];
+  if (!p) return;
+  document.getElementById('sBaseURL').value = p.url;
+  document.getElementById('sModel').value = p.model;
+  const keyInput = document.getElementById('sLLMKey');
+  if (!keyInput.value.trim()) keyInput.focus();
+  toast(`已填充 ${p.label} 模板，请填写 API Key 后点击保存`);
 }
 
 async function runPlan() {
